@@ -2262,6 +2262,7 @@ async function sair() {
   if (sb) await sb.auth.signOut();
   document.getElementById('app').style.display = 'none';
   document.getElementById('tela-login').style.display = 'flex';
+  mudarPagina('agenda'); // evita flash de página restrita se o próximo login (mesma aba) for de outro papel
 }
 
 async function mostrarApp(session) {
@@ -2427,16 +2428,26 @@ function mudarAbaConfig(nome) {
   document.querySelector(`.cfg-aba[data-aba="${nome}"]`).classList.add('ativa');
 }
 function atualizarNavPorPapel() {
-  if (state.papel !== 'gerencia') return;
+  // roda nos dois sentidos (libera OU trava) porque é a mesma página (SPA)
+  // que atende logins sucessivos — sem isso, sair de uma conta gerência e
+  // entrar com um operador, sem dar F5, mantinha as abas da conta anterior
+  // liberadas até recarregar.
+  const souGerencia = state.papel === 'gerencia';
   ['faturamento', 'financeiro', 'ociosidade', 'relatorios', 'convenios', 'servicos', 'profissionais', 'clientes', 'receitas', 'campanhas', 'duvidas', 'configuracoes'].forEach(pagina => {
     const nav = document.getElementById('nav-' + pagina);
-    nav.classList.remove('em-breve');
-    nav.title = '';
-    nav.dataset.pagina = pagina;
-    nav.setAttribute('onclick', `mudarPagina('${pagina}')`);
-    document.getElementById('badge-' + pagina).style.display = 'none';
+    nav.classList.toggle('em-breve', !souGerencia);
+    nav.title = souGerencia ? '' : 'Disponível para a gerência';
+    if (souGerencia) {
+      nav.dataset.pagina = pagina;
+      nav.setAttribute('onclick', `mudarPagina('${pagina}')`);
+    } else {
+      delete nav.dataset.pagina;
+      nav.removeAttribute('onclick');
+    }
+    document.getElementById('badge-' + pagina).style.display = souGerencia ? 'none' : '';
   });
-  carregarContadorDuvidas();
+  if (souGerencia) carregarContadorDuvidas();
+  else document.getElementById('badge-duvidas-contador').style.display = 'none';
 }
 async function carregarContadorDuvidas() {
   const badge = document.getElementById('badge-duvidas-contador');
