@@ -2938,9 +2938,15 @@ async function renderizarCalendario(linhas) {
   const alturaGrade = minutosGrade * CAL_PX_POR_MIN;
 
   const profFiltro = document.getElementById('f-prof').value;
+  const servFiltro = document.getElementById('f-serv').value;
   let colunasProf = profFiltro
     ? state.profissionais.filter(p => p.id === profFiltro)
     : state.profissionais.slice().sort((a, b) => a.nome.localeCompare(b.nome));
+  // filtro "Consultas"/"Serviços" também esconde da grade quem não atende
+  // aquele tipo — sem isso, selecionar só Consultas continuava mostrando as
+  // colunas (vazias) dos profissionais de banho/tosa.
+  if (!profFiltro && servFiltro === 'consulta') colunasProf = colunasProf.filter(p => p.funcao === 'veterinario');
+  else if (!profFiltro && servFiltro === 'servico') colunasProf = colunasProf.filter(p => p.funcao !== 'veterinario');
   if (!colunasProf.length) colunasProf = state.profissionais;
 
   const porProf = new Map();
