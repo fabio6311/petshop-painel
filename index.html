@@ -3927,6 +3927,8 @@ function agendarBuscaClientes() {
 function selecionarStatusClientes(status) {
   state.abaClientesAtual = status;
   document.querySelectorAll('#cl-status-tabs button').forEach(b => b.classList.toggle('ativo', b.dataset.status === status));
+  state.clienteAtual = null;
+  document.getElementById('cl-detalhe').style.display = 'none';
   buscarClientesPage();
 }
 async function buscarClientesPage() {
