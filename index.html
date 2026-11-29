@@ -2447,6 +2447,14 @@ async function carregarContadorDuvidas() {
 }
 
 /* ---------- listas base (filtros e formulários) ---------- */
+// profissionais ficam em state só desde o login; se o horário de atendimento
+// de alguém mudar depois, sessões já abertas (ex.: outro operador logado há
+// mais tempo) só veem a mudança quando isso é chamado de novo — por isso a
+// Agenda chama isto a cada recarregamento, não só no login.
+async function atualizarProfissionaisCache() {
+  const { data: profs } = await sb.from('profissionais').select('id,nome,funcao,horarios_atendimento').eq('ativo', true).order('nome');
+  state.profissionais = profs || [];
+}
 async function carregarListasBase() {
   const [{ data: servicos }, { data: profs }, { data: planos }, { data: racas }] = await Promise.all([
     sb.from('servicos').select('id,nome,categoria,porte,especialidade,preco,duracao_min').eq('ativo', true).order('categoria').order('preco'),
@@ -2526,7 +2534,7 @@ async function carregarAgenda(manterPosicao) {
   // "Encaixes a serem feitos" (ver carregarPendentes).
   else q = q.not('status', 'in', '(cancelado,pendente)');
 
-  const { data: linhas, error } = await q;
+  const [{ data: linhas, error }] = await Promise.all([q, atualizarProfissionaisCache()]);
   if (error) { lista.innerHTML = `<p class="vazio">Erro: ${esc(error.message)}</p>`; return; }
   state.agendaAtual = linhas || [];
   renderAgenda(state.agendaAtual);
