@@ -4571,7 +4571,7 @@ async function criarOperador() {
     msg.className = 'msg erro';
     return;
   }
-  msg.textContent = `✅ Conta criada para ${nome}. Peça pra confirmar o e-mail (${email}) antes de tentar entrar — já aparece como Operador na lista abaixo.`;
+  msg.textContent = `✅ Conta criada para ${nome}. Já pode entrar com o e-mail (${email}) e a senha cadastrada — já aparece como Operador na lista abaixo.`;
   msg.className = 'msg ok';
   document.getElementById('cfgn-nome').value = '';
   document.getElementById('cfgn-email').value = '';
