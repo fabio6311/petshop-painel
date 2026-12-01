@@ -488,6 +488,7 @@
   .pop-pagamento button.perigo:hover { background: var(--danger-soft); }
   .pop-pagamento label.rc-check { padding: 7px 10px; border-radius: 6px; white-space: nowrap; }
   .pop-pagamento label.rc-check:hover { background: var(--surface-2); }
+  .pop-pagamento label.rc-todos { display: block; font-weight: 600; cursor: pointer; border-bottom: 1px solid var(--border); margin-bottom: 4px; padding-bottom: 9px; }
 
   /* ---------- faturamento: filtros de período ---------- */
   .periodo-tabs {
@@ -1491,6 +1492,7 @@
 
 <!-- ---------- popover: filtro de status (agenda) ---------- -->
 <div class="pop-pagamento" id="pop-status-filtro" onclick="event.stopPropagation()">
+  <label class="rc-check rc-todos" onclick="selecionarTodosStatus()">Todos</label>
   <label class="rc-check"><input type="checkbox" value="agendado" onchange="aplicarFiltroStatus()"> Agendados</label>
   <label class="rc-check"><input type="checkbox" value="concluido" onchange="aplicarFiltroStatus()"> Concluídos</label>
   <label class="rc-check"><input type="checkbox" value="faltou" onchange="aplicarFiltroStatus()"> Faltou</label>
@@ -5092,10 +5094,16 @@ function abrirFiltroStatus(ev) {
 }
 const STATUS_FILTRO_LABEL = { agendado: 'Agendados', concluido: 'Concluídos', faltou: 'Faltou', cancelado: 'Cancelados' };
 function aplicarFiltroStatus() {
-  const marcados = Array.from(document.querySelectorAll('#pop-status-filtro input:checked')).map(c => c.value);
-  document.getElementById('f-status-btn').textContent = marcados.length
-    ? marcados.map(v => STATUS_FILTRO_LABEL[v]).join(', ') : 'Todos';
+  const todos = document.querySelectorAll('#pop-status-filtro input[type=checkbox]');
+  const marcados = Array.from(todos).filter(c => c.checked).map(c => c.value);
+  document.getElementById('f-status-btn').textContent = (marcados.length === 0 || marcados.length === todos.length)
+    ? 'Todos' : marcados.map(v => STATUS_FILTRO_LABEL[v]).join(', ');
+  document.getElementById('pop-status-filtro').classList.remove('aberto');
   carregarAgenda();
+}
+function selecionarTodosStatus() {
+  document.querySelectorAll('#pop-status-filtro input[type=checkbox]').forEach(c => c.checked = true);
+  aplicarFiltroStatus();
 }
 
 /* ---------- popover: menu do card (⋮) ---------- */
