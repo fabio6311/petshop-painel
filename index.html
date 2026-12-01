@@ -1483,7 +1483,7 @@
 <!-- ---------- popover: menu do card (⋮) ---------- -->
 <div class="pop-pagamento" id="pop-card-menu">
   <button id="menu-add-produto" onclick="abrirVendaProdutoAgendamentoAtual()">🛍️ Adicionar produto</button>
-  <button class="perigo" onclick="cancelarAgendamentoAtual()">✕ Cancelar agendamento</button>
+  <button id="menu-cancelar" class="perigo" onclick="cancelarAgendamentoAtual()">✕ Cancelar agendamento</button>
 </div>
 
 <!-- ---------- tooltip do mapa de calor ---------- -->
@@ -2803,7 +2803,7 @@ function cartaoAgendamento(a) {
     if (!a.pago && a.fonte !== 'encaixe' && !a.horario_chegada) acoes += `<button class="perigo" ${dis} onclick="acaoAgendamento('${a.id}','faltou')">Faltou</button>`;
     acoes += `<button ${disFeito} onclick="acaoAgendamento('${a.id}','concluir')">Feito</button>`;
     if (!a.pago) acoes += `<button class="destaque" onclick="abrirPopoverPagamento(event,'${a.id}','pago')">💰 Receber Pagto</button>`;
-    if (!a.pago) acoes += `<button class="perigo" onclick="cancelarAgendamento('${a.id}')">✕ Cancelar</button>`;
+    if (!a.pago && !a.horario_inicio_servico) acoes += `<button class="perigo" onclick="cancelarAgendamento('${a.id}')">✕ Cancelar</button>`;
   } else if (a.status === 'concluido' && !a.pago) {
     const piscar = a.horario_entrega ? ' piscando' : '';
     acoes += `<button class="perigo${piscar}" onclick="abrirPopoverPagamento(event,'${a.id}','marcar_pago')">Receber Pagto</button>`;
@@ -5075,6 +5075,10 @@ function abrirMenuCard(ev, id) {
   // depois de pago não tem mais pagamento pra quitar o produto junto.
   const podeVenderProduto = linha && !linha.pago && linha.status !== 'cancelado' && linha.status !== 'faltou';
   document.getElementById('menu-add-produto').style.display = podeVenderProduto ? '' : 'none';
+  // depois que o serviço começou, o pet já está sendo atendido — cancelar
+  // não faz mais sentido (mesma regra do botão "✕ Cancelar" do card).
+  const podeCancelar = linha && !linha.pago && !linha.horario_inicio_servico;
+  document.getElementById('menu-cancelar').style.display = podeCancelar ? '' : 'none';
   const pop = document.getElementById('pop-card-menu');
   const r = ev.target.getBoundingClientRect();
   pop.classList.add('aberto');
