@@ -4564,8 +4564,12 @@ async function criarOperador() {
   const { url, key } = cfg();
   if (!sbSecundario) sbSecundario = supabase.createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
+  // nome_petshop vai no user_metadata pra o template de e-mail "Confirm signup" do Supabase
+  // poder usar {{ .Data.nome_petshop }} em vez de ter o nome da loja fixo no texto.
+  const nomePetshop = document.getElementById('cp-nome').value.trim() || 'Pet Shop';
+
   msg.textContent = 'Criando...'; msg.className = 'msg ok';
-  const { data, error } = await sbSecundario.auth.signUp({ email, password: senha, options: { data: { nome } } });
+  const { data, error } = await sbSecundario.auth.signUp({ email, password: senha, options: { data: { nome, nome_petshop: nomePetshop } } });
   if (error) { msg.textContent = 'Erro: ' + error.message; msg.className = 'msg erro'; return; }
   if (data?.user && data.user.identities && data.user.identities.length === 0) {
     msg.textContent = `⚠️ Esse e-mail (${email}) já tem conta no sistema — nenhuma conta nova foi criada. Use um e-mail diferente.`;
