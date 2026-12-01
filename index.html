@@ -314,6 +314,12 @@
   .filtros-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 20px; }
   .filtros-row .campo { margin-bottom: 0; min-width: 140px; }
   .filtros-row .campo.data { min-width: 165px; }
+  .filtro-status-btn {
+    width: 100%; font-weight: 400; text-align: left; cursor: pointer; position: relative;
+    background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+    background-position: calc(100% - 16px) calc(50% - 2px), calc(100% - 11px) calc(50% - 2px);
+    background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+  }
 
   /* ---------- agenda: modo calendário (visão por hora) ---------- */
   .cal-wrap { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -480,6 +486,8 @@
   .pop-pagamento button:hover { background: var(--surface-2); }
   .pop-pagamento button.perigo { color: var(--danger); }
   .pop-pagamento button.perigo:hover { background: var(--danger-soft); }
+  .pop-pagamento label.rc-check { padding: 7px 10px; border-radius: 6px; white-space: nowrap; }
+  .pop-pagamento label.rc-check:hover { background: var(--surface-2); }
 
   /* ---------- faturamento: filtros de período ---------- */
   .periodo-tabs {
@@ -789,12 +797,7 @@
               </div>
               <div class="campo">
                 <label>Status</label>
-                <select id="f-status" onchange="carregarAgenda()">
-                  <option value="">Todos</option>
-                  <option value="agendado">Agendados</option>
-                  <option value="concluido">Concluídos</option>
-                  <option value="cancelado">Cancelados</option>
-                </select>
+                <button type="button" class="secundario filtro-status-btn" id="f-status-btn" onclick="abrirFiltroStatus(event)">Todos</button>
               </div>
             </div>
           </div>
@@ -1484,6 +1487,14 @@
 <div class="pop-pagamento" id="pop-card-menu">
   <button id="menu-add-produto" onclick="abrirVendaProdutoAgendamentoAtual()">🛍️ Adicionar produto</button>
   <button id="menu-cancelar" class="perigo" onclick="cancelarAgendamentoAtual()">✕ Cancelar agendamento</button>
+</div>
+
+<!-- ---------- popover: filtro de status (agenda) ---------- -->
+<div class="pop-pagamento" id="pop-status-filtro" onclick="event.stopPropagation()">
+  <label class="rc-check"><input type="checkbox" value="agendado" onchange="aplicarFiltroStatus()"> Agendados</label>
+  <label class="rc-check"><input type="checkbox" value="concluido" onchange="aplicarFiltroStatus()"> Concluídos</label>
+  <label class="rc-check"><input type="checkbox" value="faltou" onchange="aplicarFiltroStatus()"> Faltou</label>
+  <label class="rc-check"><input type="checkbox" value="cancelado" onchange="aplicarFiltroStatus()"> Cancelados</label>
 </div>
 
 <!-- ---------- tooltip do mapa de calor ---------- -->
@@ -2543,12 +2554,14 @@ async function carregarAgenda(manterPosicao) {
 
   const profF = document.getElementById('f-prof').value;
   const servF = document.getElementById('f-serv').value;
-  const statusF = document.getElementById('f-status').value;
+  const statusMarcados = Array.from(document.querySelectorAll('#pop-status-filtro input:checked')).map(c => c.value);
   if (profF) q = q.eq('profissional_id', profF);
   if (servF === 'consulta') q = q.eq('tipo', 'consulta');
   else if (servF === 'servico') q = q.neq('tipo', 'consulta');
-  if (statusF === 'agendado') q = q.in('status', ['agendado', 'reagendado']);
-  else if (statusF) q = q.eq('status', statusF);
+  if (statusMarcados.length) {
+    // "Agendados" no filtro cobre os dois status reais (agendado + reagendado)
+    q = q.in('status', statusMarcados.includes('agendado') ? [...statusMarcados, 'reagendado'] : statusMarcados);
+  }
   // 'pendente' (lista de espera / sobra de transferência sem profissional
   // ainda) não entra na grade normal do dia — aparece à parte, no painel
   // "Encaixes a serem feitos" (ver carregarPendentes).
@@ -5064,7 +5077,26 @@ function confirmarPagamento(forma) {
 document.addEventListener('click', () => {
   document.getElementById('pop-pagamento').classList.remove('aberto');
   document.getElementById('pop-card-menu').classList.remove('aberto');
+  document.getElementById('pop-status-filtro').classList.remove('aberto');
 });
+
+/* ---------- popover: filtro de status (agenda) ---------- */
+function abrirFiltroStatus(ev) {
+  const pop = document.getElementById('pop-status-filtro');
+  if (pop.classList.contains('aberto')) { pop.classList.remove('aberto'); ev.stopPropagation(); return; }
+  const r = ev.target.getBoundingClientRect();
+  pop.style.top = (window.scrollY + r.bottom + 4) + 'px';
+  pop.style.left = (window.scrollX + r.left) + 'px';
+  pop.classList.add('aberto');
+  ev.stopPropagation();
+}
+const STATUS_FILTRO_LABEL = { agendado: 'Agendados', concluido: 'Concluídos', faltou: 'Faltou', cancelado: 'Cancelados' };
+function aplicarFiltroStatus() {
+  const marcados = Array.from(document.querySelectorAll('#pop-status-filtro input:checked')).map(c => c.value);
+  document.getElementById('f-status-btn').textContent = marcados.length
+    ? marcados.map(v => STATUS_FILTRO_LABEL[v]).join(', ') : 'Todos';
+  carregarAgenda();
+}
 
 /* ---------- popover: menu do card (⋮) ---------- */
 let popCardAlvo = null;
