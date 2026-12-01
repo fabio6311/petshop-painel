@@ -1482,6 +1482,7 @@
 
 <!-- ---------- popover: menu do card (⋮) ---------- -->
 <div class="pop-pagamento" id="pop-card-menu">
+  <button id="menu-add-produto" onclick="abrirVendaProdutoAgendamentoAtual()">🛍️ Adicionar produto</button>
   <button class="perigo" onclick="cancelarAgendamentoAtual()">✕ Cancelar agendamento</button>
 </div>
 
@@ -1875,7 +1876,12 @@
       <button class="fechar" onclick="fecharModal('modal-venda-produto')">✕</button>
     </div>
     <input type="hidden" id="vp-produto-id">
+    <input type="hidden" id="vp-agendamento-id">
     <p class="sub" id="vp-produto-nome" style="margin-top:-8px"></p>
+    <div class="campo" id="vp-produto-campo-select" style="display:none; margin-top:-8px">
+      <label>Produto</label>
+      <select id="vp-produto-select" onchange="selecionarProdutoVendaCard()"><option value="">— selecione —</option></select>
+    </div>
     <div class="modal-linha">
       <div class="campo">
         <label>Telefone do cliente (opcional)</label>
@@ -1914,10 +1920,13 @@
     <div class="msg" id="vp-msg"></div>
     <div class="modal-rodape">
       <button class="secundario" onclick="fecharModal('modal-venda-produto')">Cancelar</button>
-      <button class="primario" style="width:auto" onclick="confirmarVendaProduto('pix')">Pix</button>
-      <button class="primario" style="width:auto" onclick="confirmarVendaProduto('cartao_credito')">Cartão crédito</button>
-      <button class="primario" style="width:auto" onclick="confirmarVendaProduto('cartao_debito')">Cartão débito</button>
-      <button class="primario" style="width:auto" onclick="confirmarVendaProduto('dinheiro')">Dinheiro</button>
+      <span id="vp-botoes-pagamento">
+        <button class="primario" style="width:auto" onclick="confirmarVendaProduto('pix')">Pix</button>
+        <button class="primario" style="width:auto" onclick="confirmarVendaProduto('cartao_credito')">Cartão crédito</button>
+        <button class="primario" style="width:auto" onclick="confirmarVendaProduto('cartao_debito')">Cartão débito</button>
+        <button class="primario" style="width:auto" onclick="confirmarVendaProduto('dinheiro')">Dinheiro</button>
+      </span>
+      <button class="primario" style="width:auto; display:none" id="vp-btn-adicionar" onclick="confirmarVendaProduto(null)">➕ Adicionar à conta</button>
     </div>
   </div>
 </div>
@@ -2526,7 +2535,7 @@ async function carregarAgenda(manterPosicao) {
   lista.innerHTML = '<p class="vazio">Carregando...</p>';
 
   let q = sb.from('agendamentos')
-    .select(`id,tipo,data_hora,duracao_min,valor,pago,pago_em,forma_pagamento,horario_chegada,horario_entrega,horario_inicio_servico,horario_fim_servico,status,fonte,observacoes,google_event_id,
+    .select(`id,tipo,data_hora,duracao_min,valor,pago,pago_em,forma_pagamento,horario_chegada,horario_entrega,horario_inicio_servico,horario_fim_servico,status,fonte,observacoes,google_event_id,cliente_id,
       animais(nome,raca,porte), clientes(nome,telefone), profissionais(id,nome,google_calendar_id)`)
     .gte('data_hora', data + 'T00:00:00-03:00')
     .lt('data_hora', data + 'T23:59:59-03:00')
@@ -2547,6 +2556,19 @@ async function carregarAgenda(manterPosicao) {
 
   const [{ data: linhas, error }] = await Promise.all([q, atualizarProfissionaisCache()]);
   if (error) { lista.innerHTML = `<p class="vazio">Erro: ${esc(error.message)}</p>`; return; }
+  // produtos lançados num atendimento mas ainda sem forma de pagamento
+  // (ver vendas_produtos.agendamento_id) — ficam pendurados no card até o
+  // "Receber Pagto" quitar tudo junto.
+  const idsAgenda = (linhas || []).map(a => a.id);
+  const { data: produtosPendentes } = idsAgenda.length
+    ? await sb.from('vendas_produtos').select('id,agendamento_id,quantidade,valor_total,produtos(nome)').in('agendamento_id', idsAgenda).is('forma_pagamento', null)
+    : { data: [] };
+  const produtosPorAgendamento = new Map();
+  (produtosPendentes || []).forEach(v => {
+    if (!produtosPorAgendamento.has(v.agendamento_id)) produtosPorAgendamento.set(v.agendamento_id, []);
+    produtosPorAgendamento.get(v.agendamento_id).push(v);
+  });
+  (linhas || []).forEach(a => { a.produtosPendentes = produtosPorAgendamento.get(a.id) || []; });
   state.agendaAtual = linhas || [];
   renderAgenda(state.agendaAtual);
   await renderizarCalendario(state.agendaAtual);
@@ -2795,6 +2817,12 @@ function cartaoAgendamento(a) {
   if (a.horario_inicio_servico) chips.push(`<span class="chip">▶️ ${hhmm(a.horario_inicio_servico)}</span>`);
   if (a.horario_entrega) chips.push(`<span class="chip">🏁 ${hhmm(a.horario_entrega)}</span>`);
   if (FONTE_LABEL[a.fonte]) chips.push(`<span class="chip">${FONTE_LABEL[a.fonte]}</span>`);
+  // produtos lançados neste atendimento, ainda sem pagamento próprio — somam
+  // no valor do card e são quitados junto no "Receber Pagto" (acaoAgendamento).
+  const somaProdutosPendentes = (a.produtosPendentes || []).reduce((s, v) => s + Number(v.valor_total || 0), 0);
+  (a.produtosPendentes || []).forEach(v => {
+    chips.push(`<span class="chip">🛍️ ${esc(v.produtos?.nome || 'Produto')}${v.quantidade > 1 ? ' x' + v.quantidade : ''} (${brl(v.valor_total)})</span>`);
+  });
 
   const animal = a.animais || {};
   const cliente = a.clientes || {};
@@ -2810,7 +2838,7 @@ function cartaoAgendamento(a) {
     </div>
     <div class="ag-animal">${esc(animal.nome)}${animal.raca ? ` <span class="raca">(${esc(animal.raca)})</span>` : ''} - ${esc(SERVICOS[a.tipo] || a.tipo)}</div>
     <div class="ag-tutor">${esc(cliente.nome || cliente.telefone || '')}</div>
-    <div class="ag-meta"><span class="valor">${brl(a.valor)}</span><span>${esc(animal.porte || '')}</span></div>
+    <div class="ag-meta"><span class="valor">${brl(Number(a.valor || 0) + somaProdutosPendentes)}</span><span>${esc(animal.porte || '')}</span></div>
     ${chips.length ? `<div class="ag-chips">${chips.join('')}</div>` : ''}
     <div class="ag-acoes">${acoes}</div>
   </div>`;
@@ -3529,7 +3557,14 @@ async function salvarProduto() {
 
 /* ---------- receitas: vender produto ---------- */
 let buscaClienteVendaTimer = null;
+let categoriaProdutoVendaCard = null;
 function abrirVendaProduto(id, nome, preco) {
+  document.getElementById('vp-agendamento-id').value = '';
+  document.getElementById('vp-produto-nome').style.display = '';
+  document.getElementById('vp-produto-campo-select').style.display = 'none';
+  document.getElementById('vp-botoes-pagamento').style.display = '';
+  document.getElementById('vp-btn-adicionar').style.display = 'none';
+  categoriaProdutoVendaCard = null;
   document.getElementById('vp-produto-id').value = id;
   document.getElementById('vp-produto-nome').textContent = nome + ' — ' + brl(preco);
   document.getElementById('vp-produto-nome').dataset.preco = preco;
@@ -3537,6 +3572,51 @@ function abrirVendaProduto(id, nome, preco) {
   document.getElementById('vp-numero').value = '';
   document.getElementById('vp-cliente-id').value = '';
   document.getElementById('vp-cliente-nome').value = '';
+  document.getElementById('vp-quantidade').value = 1;
+  document.getElementById('vp-plano').value = '';
+  document.getElementById('vp-desconto').value = 0;
+  document.getElementById('vp-msg').textContent = ''; document.getElementById('vp-msg').className = 'msg';
+  atualizarValorVenda();
+  abrirModal('modal-venda-produto');
+}
+// mesmo modal, aberto a partir do card da Agenda: pede pra escolher o
+// produto (não vem de um botão "Vender" específico) e não cobra na hora —
+// fica pendente, pra quitar junto do "Receber Pagto" do atendimento.
+let produtosVendaCache = null;
+async function carregarProdutosParaVenda() {
+  if (produtosVendaCache) return produtosVendaCache;
+  const { data } = await sb.from('produtos').select('id,nome,preco,categoria').eq('ativo', true).order('categoria').order('nome');
+  produtosVendaCache = data || [];
+  return produtosVendaCache;
+}
+function selecionarProdutoVendaCard() {
+  const sel = document.getElementById('vp-produto-select');
+  const opt = sel.selectedOptions[0];
+  document.getElementById('vp-produto-id').value = sel.value;
+  document.getElementById('vp-produto-nome').dataset.preco = opt ? (opt.dataset.preco || 0) : 0;
+  categoriaProdutoVendaCard = opt ? (opt.dataset.categoria || null) : null;
+  atualizarValorVenda();
+}
+async function abrirVendaProdutoAgendamento(id) {
+  const linha = (state.agendaAtual || []).find(a => a.id === id);
+  if (!linha) return;
+  const produtos = await carregarProdutosParaVenda();
+  document.getElementById('vp-produto-nome').style.display = 'none';
+  document.getElementById('vp-produto-campo-select').style.display = '';
+  document.getElementById('vp-botoes-pagamento').style.display = 'none';
+  document.getElementById('vp-btn-adicionar').style.display = '';
+  categoriaProdutoVendaCard = null;
+  const sel = document.getElementById('vp-produto-select');
+  sel.innerHTML = '<option value="">— selecione —</option>' +
+    produtos.map(p => `<option value="${p.id}" data-preco="${p.preco}" data-categoria="${esc(p.categoria)}">${esc(p.nome)} — ${brl(p.preco)}</option>`).join('');
+  sel.value = '';
+  document.getElementById('vp-produto-id').value = '';
+  document.getElementById('vp-produto-nome').dataset.preco = 0;
+  document.getElementById('vp-agendamento-id').value = id;
+  document.getElementById('vp-ddd').value = '';
+  document.getElementById('vp-numero').value = '';
+  document.getElementById('vp-cliente-id').value = linha.cliente_id || '';
+  document.getElementById('vp-cliente-nome').value = linha.clientes?.nome || '— venda sem cliente —';
   document.getElementById('vp-quantidade').value = 1;
   document.getElementById('vp-plano').value = '';
   document.getElementById('vp-desconto').value = 0;
@@ -3565,7 +3645,7 @@ function buscarClienteVenda() {
 async function aplicarDescontoConvenioVenda() {
   const planoId = document.getElementById('vp-plano').value;
   if (!planoId) { atualizarValorVenda(); return; }
-  const categoria = state.categoriaProdutoAtual;
+  const categoria = categoriaProdutoVendaCard || state.categoriaProdutoAtual;
   const { data } = await sb.from('planos_desconto').select('desconto_pct')
     .eq('plano_id', planoId).eq('categoria', categoria).maybeSingle();
   document.getElementById('vp-desconto').value = data ? data.desconto_pct : 0;
@@ -3581,20 +3661,22 @@ function atualizarValorVenda() {
 async function confirmarVendaProduto(formaPagamento) {
   const msg = document.getElementById('vp-msg');
   const produtoId = document.getElementById('vp-produto-id').value;
+  if (!produtoId) { msg.textContent = 'Selecione um produto.'; msg.className = 'msg erro'; return; }
   const preco = Number(document.getElementById('vp-produto-nome').dataset.preco || 0);
   const qtd = Math.max(1, Number(document.getElementById('vp-quantidade').value) || 1);
   const desconto = Math.min(100, Math.max(0, Number(document.getElementById('vp-desconto').value) || 0));
   const total = Math.round(preco * qtd * (1 - desconto / 100) * 100) / 100;
   const clienteId = document.getElementById('vp-cliente-id').value || null;
+  const agendamentoId = document.getElementById('vp-agendamento-id').value || null;
   const corpo = {
     produto_id: produtoId, cliente_id: clienteId, quantidade: qtd,
     preco_unitario: preco, desconto_pct: desconto, valor_total: total,
-    forma_pagamento: formaPagamento
+    forma_pagamento: formaPagamento, agendamento_id: agendamentoId
   };
   const { error } = await sb.from('vendas_produtos').insert(corpo);
   if (error) { msg.textContent = 'Erro: ' + error.message; msg.className = 'msg erro'; return; }
   fecharModal('modal-venda-produto');
-  carregarVendasRecentes();
+  if (agendamentoId) carregarAgenda(window.scrollY); else carregarVendasRecentes();
 }
 async function carregarVendasRecentes() {
   const tbody = document.getElementById('rc-tabela-vendas');
@@ -4953,6 +5035,11 @@ async function acaoAgendamento(id, acao, forma) {
   }
   const { error } = await sb.from('agendamentos').update(corpo).eq('id', id);
   if (error) { alert('Erro: ' + error.message); return; }
+  if (acao === 'pago' || acao === 'marcar_pago') {
+    // quita junto qualquer produto lançado neste atendimento que ainda
+    // estava pendente (ver abrirVendaProdutoAgendamento) — um pagamento só.
+    await sb.from('vendas_produtos').update({ forma_pagamento: forma }).eq('agendamento_id', id).is('forma_pagamento', null);
+  }
   if (avisoAgenda) alert('Marcado como falta' + avisoAgenda + '.');
   carregarAgenda(scrollInicial);
 }
@@ -4983,6 +5070,11 @@ document.addEventListener('click', () => {
 let popCardAlvo = null;
 function abrirMenuCard(ev, id) {
   popCardAlvo = id;
+  const linha = (state.agendaAtual || []).find(a => a.id === id);
+  // só dá pra lançar produto enquanto o atendimento ainda não foi pago —
+  // depois de pago não tem mais pagamento pra quitar o produto junto.
+  const podeVenderProduto = linha && !linha.pago && linha.status !== 'cancelado' && linha.status !== 'faltou';
+  document.getElementById('menu-add-produto').style.display = podeVenderProduto ? '' : 'none';
   const pop = document.getElementById('pop-card-menu');
   const r = ev.target.getBoundingClientRect();
   pop.classList.add('aberto');
@@ -5015,6 +5107,13 @@ async function cancelarAgendamentoAtual() {
   popCardAlvo = null;
   if (!id) return;
   await cancelarAgendamento(id);
+}
+function abrirVendaProdutoAgendamentoAtual() {
+  document.getElementById('pop-card-menu').classList.remove('aberto');
+  const id = popCardAlvo;
+  popCardAlvo = null;
+  if (!id) return;
+  abrirVendaProdutoAgendamento(id);
 }
 
 /* ---------- modais ---------- */
